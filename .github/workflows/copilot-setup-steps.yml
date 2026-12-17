@@ -1,0 +1,56 @@
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Fetch UA-Nodeset companion specs
+        uses: actions/checkout@v6
+        with:
+          repository: OPCFoundation/UA-Nodeset
+          ref: c335f575ca77c025cdf5dc994b03411d093571ef
+          path: ua-nodeset
+          persist-credentials: false
+          sparse-checkout: |
+            Schema
+            DI
+            IA
+            Machinery
+            Pumps
+
+      - name: Set NodeSet directory
+        run: echo "UA_NODESET_DIR=$GITHUB_WORKSPACE/ua-nodeset" >> "$GITHUB_ENV"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Run unit tests
+        run: dotnet test --no-restore --configuration Release --filter "Category!=Integration"
+
+      - name: Verify Docker and prepare integration test images
+        run: |
+          docker info
+          docker pull ghcr.io/umati/sample-server:develop
+          docker pull mcr.microsoft.com/iotedge/opc-plc:2.14.20
+          docker pull ghcr.io/opcfoundation/pumpdeviceintegrationserver:2.0.83.32904-preview
