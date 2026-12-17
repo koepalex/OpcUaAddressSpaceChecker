@@ -37,7 +37,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - name: Restore dependencies
         run: dotnet restore
@@ -48,4 +48,4 @@ jobs:
       - name: Run unit tests
         env:
           UA_NODESET_DIR: ${{ github.workspace }}/ua-nodeset
-        run: dotnet test tests/OpcUaAddressSpaceChecker.Tests/OpcUaAddressSpaceChecker.Tests.csproj --filter "Category!=Integration"
+        run: dotnet test -c Release --no-build -- --filter-not-trait "Category=Integration"

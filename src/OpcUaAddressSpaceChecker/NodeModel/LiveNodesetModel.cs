@@ -33,7 +33,7 @@ public static class LiveNodesetModel
 
         foreach (var node in liveTypeModel.Nodes)
         {
-            if (NodeId.IsNull(node.NodeId) || states.ContainsKey(node.NodeId))
+            if (node.NodeId.IsNull || states.ContainsKey(node.NodeId))
             {
                 continue;
             }
@@ -71,7 +71,7 @@ public static class LiveNodesetModel
                     continue;
                 }
 
-                if (!NodeId.IsNull(childEdge.ReferenceTypeId))
+                if (!childEdge.ReferenceTypeId.IsNull)
                 {
                     childInstance.ReferenceTypeId = childEdge.ReferenceTypeId;
                 }
@@ -97,10 +97,10 @@ public static class LiveNodesetModel
         };
 
         state.NodeId = node.NodeId;
-        state.BrowseName = string.IsNullOrEmpty(node.BrowseName?.Name)
+        state.BrowseName = string.IsNullOrEmpty(node.BrowseName.Name)
             ? new QualifiedName(node.NodeId.ToString())
             : node.BrowseName;
-        state.DisplayName = string.IsNullOrEmpty(node.DisplayName?.Text)
+        state.DisplayName = string.IsNullOrEmpty(node.DisplayName.Text)
             ? new LocalizedText(state.BrowseName.Name)
             : node.DisplayName;
         return state;
@@ -108,16 +108,16 @@ public static class LiveNodesetModel
 
     private static void ApplyTypeAttributes(LiveTypeModelNode node, NodeState state)
     {
-        if (state is BaseTypeState typeState && !NodeId.IsNull(node.SuperTypeId))
+        if (state is BaseTypeState typeState && node.SuperTypeId is { IsNull: false } superTypeId)
         {
-            typeState.SuperTypeId = node.SuperTypeId;
+            typeState.SuperTypeId = superTypeId;
         }
 
         if (state is BaseVariableTypeState variableType)
         {
-            if (!NodeId.IsNull(node.DataType))
+            if (node.DataType is { IsNull: false } dataType)
             {
-                variableType.DataType = node.DataType;
+                variableType.DataType = dataType;
             }
 
             if (node.ValueRank.HasValue)
@@ -131,22 +131,22 @@ public static class LiveNodesetModel
     {
         if (state is BaseInstanceState instance)
         {
-            if (!NodeId.IsNull(node.TypeDefinitionId))
+            if (node.TypeDefinitionId is { IsNull: false } typeDefinitionId)
             {
-                instance.TypeDefinitionId = node.TypeDefinitionId;
+                instance.TypeDefinitionId = typeDefinitionId;
             }
 
-            if (!NodeId.IsNull(node.ModellingRuleId))
+            if (node.ModellingRuleId is { IsNull: false } modellingRuleId)
             {
-                instance.ModellingRuleId = node.ModellingRuleId;
+                instance.ModellingRuleId = modellingRuleId;
             }
         }
 
         if (state is BaseVariableState variable)
         {
-            if (!NodeId.IsNull(node.DataType))
+            if (node.DataType is { IsNull: false } dataType)
             {
-                variable.DataType = node.DataType;
+                variable.DataType = dataType;
             }
 
             if (node.ValueRank.HasValue)
@@ -165,7 +165,7 @@ public static class LiveNodesetModel
     {
         foreach (var interfaceId in node.InterfaceIds)
         {
-            if (!NodeId.IsNull(interfaceId))
+            if (!interfaceId.IsNull)
             {
                 state.AddReference(ReferenceTypeIds.HasInterface, false, interfaceId);
             }

@@ -80,9 +80,10 @@ public sealed class AddressSpaceBrowserTests
         var attributes = new Dictionary<uint, DataValue>
         {
             [Attributes.BrowseName] = Value(StatusCodes.BadNodeIdUnknown),
-            [Attributes.DisplayName] = Value(StatusCodes.Good, new LocalizedText("Read display")),
+            [Attributes.DisplayName] = Value(StatusCodes.Good, Variant.From(new LocalizedText("Read display"))),
             [Attributes.NodeClass] = Value(StatusCodes.BadUserAccessDenied),
-            [Attributes.ValueRank] = Value(StatusCodes.Good, -1)
+            [Attributes.ValueRank] = Value(StatusCodes.Good, Variant.From(-1)),
+            [Attributes.ArrayDimensions] = Value(StatusCodes.Good, Variant.From(new[] { 3u, 5u }.ToArrayOf()))
         };
 
         var node = AddressSpaceBrowser.MaterializeNode(
@@ -98,6 +99,7 @@ public sealed class AddressSpaceBrowserTests
         Assert.Equal("Read display", node.DisplayName.Text);
         Assert.Equal(NodeClass.Variable, node.NodeClass);
         Assert.Equal(-1, node.ValueRank);
+        Assert.Equal([3u, 5u], node.ArrayDimensions);
         Assert.Equal(StatusCodes.BadNodeIdUnknown, node.AttributeStatusCodes[Attributes.BrowseName]);
         Assert.Equal(StatusCodes.BadUserAccessDenied, node.AttributeStatusCodes[Attributes.NodeClass]);
         Assert.Equal(StatusCodes.Good, node.BrowseStatusCode);
@@ -147,12 +149,8 @@ public sealed class AddressSpaceBrowserTests
         Assert.Equal(1, snapshot.BrowseAccessDeniedCount);
     }
 
-    private static DataValue Value(StatusCode statusCode, object? value = null) =>
-        new()
-        {
-            StatusCode = statusCode,
-            WrappedValue = new Variant(value)
-        };
+    private static DataValue Value(StatusCode statusCode, Variant value = default) =>
+        new(value, statusCode);
 
     private static LiveNode Node(uint id, ushort ns, string name) =>
         new()

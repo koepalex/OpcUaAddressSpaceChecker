@@ -133,7 +133,7 @@ static string ResolveCheckerAssemblyPath(string appHostDirectory)
         "OpcUaAddressSpaceChecker",
         "bin",
         configuration,
-        "net10.0",
+        "net11.0",
         "OpcUaAddressSpaceChecker.dll");
 
     if (!File.Exists(assemblyPath))

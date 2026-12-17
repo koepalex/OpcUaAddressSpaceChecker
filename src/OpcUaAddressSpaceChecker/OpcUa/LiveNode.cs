@@ -21,9 +21,9 @@ public sealed class LiveNode
     public List<LiveReference> ForwardHierarchicalReferences { get; } = [];
     public List<LiveNode> Children { get; } = [];
 
-    public bool HasStatusCode(uint statusCode) =>
-        BrowseStatusCode?.Code == statusCode ||
-        AttributeStatusCodes.Values.Any(status => status.Code == statusCode);
+    public bool HasStatusCode(StatusCode statusCode) =>
+        BrowseStatusCode == statusCode ||
+        AttributeStatusCodes.Values.Contains(statusCode);
 }
 
 /// <summary>

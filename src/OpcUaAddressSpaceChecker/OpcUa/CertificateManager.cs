@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
+using Opc.Ua.Security.Certificates;
 
 namespace OpcUaAddressSpaceChecker.OpcUa;
 
@@ -45,6 +46,8 @@ public class CertificateManager
     /// Gets the path to the own private keys directory.
     /// </summary>
     public string OwnPrivatePath => Path.Combine(_pkiRoot, "own", "private");
+
+    private string OwnStorePath => Path.Combine(_pkiRoot, "own");
 
     /// <summary>
     /// Gets the path to the trusted certificates directory.
@@ -121,61 +124,39 @@ public class CertificateManager
         var certificateIdentifier = new CertificateIdentifier
         {
             StoreType = CertificateStoreType.Directory,
-            StorePath = OwnCertsPath,
+            StorePath = OwnStorePath,
             SubjectName = $"CN={applicationName}, O=OpcUaAddressSpaceChecker, DC={Environment.MachineName}"
         };
 
         // Try to find existing certificate
-        var existingCert = await certificateIdentifier.FindAsync().ConfigureAwait(false);
+        using var existingCert = await CertificateIdentifierResolver.LoadPrivateKeyAsync(
+            certificateIdentifier, applicationUri: applicationUri).ConfigureAwait(false);
         if (existingCert != null)
         {
             _logger.LogDebug("Found existing application certificate: {Thumbprint}", existingCert.Thumbprint);
-            return existingCert;
+            return existingCert.AsX509Certificate2();
         }
 
         // Create new self-signed certificate
         _logger.LogInformation("Creating new self-signed application certificate for {ApplicationName}", applicationName);
 
-        var certificate = CertificateFactory.CreateCertificate(
+        using var certificate = DefaultCertificateFactory.Instance.CreateApplicationCertificate(
             applicationUri,
             applicationName,
             $"CN={applicationName}, O=OpcUaAddressSpaceChecker, DC={Environment.MachineName}",
-            null)
+            default)
             .SetNotBefore(DateTime.UtcNow.AddDays(-1))
             .SetNotAfter(DateTime.UtcNow.AddYears(5))
             .SetRSAKeySize(2048)
             .CreateForRSA();
 
         // Save to directory store
-        await SaveCertificateToStoreAsync(certificate).ConfigureAwait(false);
+        await certificate.AddToStoreAsync(CertificateStoreType.Directory, OwnStorePath).ConfigureAwait(false);
 
         _logger.LogInformation("Created application certificate: Subject={Subject}, Thumbprint={Thumbprint}",
             certificate.Subject, certificate.Thumbprint);
 
-        return certificate;
-    }
-
-    /// <summary>
-    /// Saves a certificate to the own certificates directory store.
-    /// </summary>
-    /// <param name="certificate">The certificate to save.</param>
-    private async Task SaveCertificateToStoreAsync(X509Certificate2 certificate)
-    {
-        var thumbprint = certificate.Thumbprint;
-
-        // Save public certificate
-        var certPath = Path.Combine(OwnCertsPath, $"{thumbprint}.der");
-        await File.WriteAllBytesAsync(certPath, certificate.RawData).ConfigureAwait(false);
-        _logger.LogDebug("Saved certificate to: {Path}", certPath);
-
-        // Save private key if available
-        if (certificate.HasPrivateKey)
-        {
-            var pfxPath = Path.Combine(OwnPrivatePath, $"{thumbprint}.pfx");
-            var pfxBytes = certificate.Export(X509ContentType.Pfx);
-            await File.WriteAllBytesAsync(pfxPath, pfxBytes).ConfigureAwait(false);
-            _logger.LogDebug("Saved private key to: {Path}", pfxPath);
-        }
+        return certificate.AsX509Certificate2();
     }
 
     /// <summary>
@@ -187,12 +168,15 @@ public class CertificateManager
     {
         return new SecurityConfiguration
         {
-            ApplicationCertificate = new CertificateIdentifier
-            {
-                StoreType = CertificateStoreType.Directory,
-                StorePath = OwnCertsPath,
-                SubjectName = $"CN={applicationName}, O=OpcUaAddressSpaceChecker, DC={Environment.MachineName}"
-            },
+            ApplicationCertificates =
+            [
+                new CertificateIdentifier
+                {
+                    StoreType = CertificateStoreType.Directory,
+                    StorePath = OwnStorePath,
+                    SubjectName = $"CN={applicationName}, O=OpcUaAddressSpaceChecker, DC={Environment.MachineName}"
+                }
+            ],
             TrustedIssuerCertificates = new CertificateTrustList
             {
                 StoreType = CertificateStoreType.Directory,

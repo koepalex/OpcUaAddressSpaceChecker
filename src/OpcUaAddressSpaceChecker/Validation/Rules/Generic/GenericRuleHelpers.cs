@@ -28,7 +28,7 @@ internal static class GenericRuleHelpers
 
     internal static bool HasUsableType(LiveNode node, ValidationContext context) =>
         IsObjectOrVariable(node) &&
-        !NodeId.IsNull(node.TypeDefinitionId) &&
+        node.TypeDefinitionId is { IsNull: false } &&
         context.GetInstanceDeclarations(node).Count > 0;
 
     internal static bool IsMandatory(InstanceDeclaration declaration) =>
@@ -271,17 +271,17 @@ internal static class GenericRuleHelpers
 
     internal static bool IsTypeCompatible(ValidationContext context, NodeId? actualTypeId, NodeId? declaredTypeId)
     {
-        if (NodeId.IsNull(declaredTypeId))
+        if (declaredTypeId is not { IsNull: false } declared)
         {
             return true;
         }
 
-        if (NodeId.IsNull(actualTypeId))
+        if (actualTypeId is not { IsNull: false } actual)
         {
             return false;
         }
 
-        return actualTypeId == declaredTypeId || context.TypeModel.IsSameOrSubtype(actualTypeId, declaredTypeId);
+        return actual == declared || context.TypeModel.IsSameOrSubtype(actual, declared);
     }
 
     internal static bool IsReferenceTypeCompatible(ValidationContext context, NodeId actualReferenceTypeId, NodeId expectedReferenceTypeId) =>
@@ -337,8 +337,8 @@ internal static class GenericRuleHelpers
         else
         {
             var declaringTypeId = ResolveDeclaringTypeId(node, declaration, declarations);
-            if (!NodeId.IsNull(declaringTypeId) &&
-                context.TypeModel.TryGetDocumentation(declaringTypeId!, out var typeDoc))
+            if (declaringTypeId is { IsNull: false } id &&
+                context.TypeModel.TryGetDocumentation(id, out var typeDoc))
             {
                 referenceUrl = typeDoc;
             }
@@ -371,7 +371,7 @@ internal static class GenericRuleHelpers
         $"{browseName.NamespaceIndex}:{browseName.Name}";
 
     internal static string FormatNodeId(NodeId? nodeId) =>
-        NodeId.IsNull(nodeId) ? "<null>" : nodeId.ToString();
+        nodeId is { IsNull: false } id ? id.ToString() : "<null>";
 
     /// <summary>
     /// Formats a type-model NodeId as an ExpandedNodeId (namespace URI + identifier) so identifiers
@@ -380,15 +380,15 @@ internal static class GenericRuleHelpers
     /// </summary>
     internal static string FormatExpandedNodeId(ValidationContext context, NodeId? nodeId)
     {
-        if (NodeId.IsNull(nodeId))
+        if (nodeId is not { IsNull: false } id)
         {
             return "<null>";
         }
 
-        var uri = context.ResolveModelNamespaceUri(nodeId!.NamespaceIndex);
+        var uri = context.ResolveModelNamespaceUri(id.NamespaceIndex);
         return string.IsNullOrWhiteSpace(uri)
-            ? nodeId.ToString()
-            : new ExpandedNodeId(nodeId, uri).ToString();
+            ? id.ToString()
+            : new ExpandedNodeId(id, uri).ToString();
     }
 
     /// <summary>
@@ -401,15 +401,15 @@ internal static class GenericRuleHelpers
     /// </summary>
     internal static string FormatNode(ValidationContext context, NodeId? nodeId)
     {
-        if (NodeId.IsNull(nodeId))
+        if (nodeId is not { IsNull: false } id)
         {
             return "<null>";
         }
 
         var expanded = FormatExpandedNodeId(context, nodeId);
-        if (context.TypeModel.TryGetNode(nodeId!, out var node) &&
+        if (context.TypeModel.TryGetNode(id, out var node) &&
             node is not null &&
-            !QualifiedName.IsNull(node.BrowseName))
+            !node.BrowseName.IsNull)
         {
             return $"{FormatBrowseName(node.BrowseName)} ({expanded})";
         }
@@ -424,15 +424,15 @@ internal static class GenericRuleHelpers
     /// </summary>
     internal static string FormatType(ValidationContext context, NodeId? typeId)
     {
-        if (NodeId.IsNull(typeId))
+        if (typeId is not { IsNull: false } id)
         {
             return "<unknown type>";
         }
 
         var expanded = FormatExpandedNodeId(context, typeId);
-        if (context.TypeModel.TryGetNode(typeId!, out var typeNode) &&
+        if (context.TypeModel.TryGetNode(id, out var typeNode) &&
             typeNode is not null &&
-            !QualifiedName.IsNull(typeNode.BrowseName))
+            !typeNode.BrowseName.IsNull)
         {
             return $"{FormatBrowseName(typeNode.BrowseName)} ({expanded})";
         }

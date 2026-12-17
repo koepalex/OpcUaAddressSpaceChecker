@@ -314,8 +314,9 @@ public sealed class LiveTypeModelBrowser
         NodeId referenceTypeId,
         CancellationToken cancellationToken)
     {
-        var descriptions = new BrowseDescriptionCollection(
-            nodeIds.Select(nodeId => CreateForwardBrowseDescription(nodeId, referenceTypeId)));
+        var descriptions = nodeIds
+            .Select(nodeId => CreateForwardBrowseDescription(nodeId, referenceTypeId))
+            .ToArrayOf();
         var response = await session.BrowseAsync(
             requestHeader: null,
             view: null,
@@ -324,7 +325,7 @@ public sealed class LiveTypeModelBrowser
             ct: cancellationToken).ConfigureAwait(false);
 
         var references = new List<RawReference>();
-        var continuations = new List<(NodeId SourceId, byte[] ContinuationPoint)>();
+        var continuations = new List<(NodeId SourceId, ByteString ContinuationPoint)>();
 
         for (var i = 0; i < nodeIds.Count; i++)
         {
@@ -348,14 +349,14 @@ public sealed class LiveTypeModelBrowser
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var continuationPoints = new ByteStringCollection(continuations.Select(x => x.ContinuationPoint));
+            var continuationPoints = continuations.Select(x => x.ContinuationPoint).ToArrayOf();
             var continuationResponse = await session.BrowseNextAsync(
                 requestHeader: null,
                 releaseContinuationPoints: false,
                 continuationPoints: continuationPoints,
                 ct: cancellationToken).ConfigureAwait(false);
 
-            var nextContinuations = new List<(NodeId SourceId, byte[] ContinuationPoint)>();
+            var nextContinuations = new List<(NodeId SourceId, ByteString ContinuationPoint)>();
             for (var i = 0; i < continuations.Count; i++)
             {
                 var result = continuationResponse.Results[i];
@@ -396,20 +397,21 @@ public sealed class LiveTypeModelBrowser
 
     private static void AddReferences(
         NodeId sourceId,
-        ReferenceDescriptionCollection references,
+        ArrayOf<ReferenceDescription> references,
         List<RawReference> target,
         NamespaceTable namespaceUris)
     {
         foreach (var reference in references)
         {
             var targetId = ExpandedNodeId.ToNodeId(reference.NodeId, namespaceUris);
-            if (targetId == null || NodeId.IsNull(targetId))
+            if (targetId.IsNull)
             {
                 continue;
             }
 
-            var referenceTypeId = ExpandedNodeId.ToNodeId(reference.ReferenceTypeId, namespaceUris)
-                ?? ReferenceTypeIds.References;
+            var referenceTypeId = reference.ReferenceTypeId.IsNull
+                ? ReferenceTypeIds.References
+                : reference.ReferenceTypeId;
             var typeDefinitionId = ExpandedNodeId.ToNodeId(reference.TypeDefinition, namespaceUris);
 
             target.Add(new RawReference(
@@ -419,7 +421,7 @@ public sealed class LiveTypeModelBrowser
                 reference.BrowseName,
                 reference.DisplayName,
                 reference.NodeClass,
-                NodeId.IsNull(typeDefinitionId) ? null : typeDefinitionId));
+                typeDefinitionId.IsNull ? null : typeDefinitionId));
         }
     }
 
@@ -428,11 +430,11 @@ public sealed class LiveTypeModelBrowser
         IReadOnlyList<ReadRequest> requests,
         CancellationToken cancellationToken)
     {
-        var nodesToRead = new ReadValueIdCollection(requests.Select(request => new ReadValueId
+        var nodesToRead = requests.Select(request => new ReadValueId
         {
             NodeId = request.NodeId,
             AttributeId = request.AttributeId
-        }));
+        }).ToArrayOf();
 
         var response = await session.ReadAsync(
             requestHeader: null,
@@ -441,7 +443,7 @@ public sealed class LiveTypeModelBrowser
             nodesToRead: nodesToRead,
             ct: cancellationToken).ConfigureAwait(false);
 
-        return response.Results.ToArray();
+        return response.Results.ToArray() ?? [];
     }
 
     private static void ApplyAttribute(LiveTypeModelNode target, uint attributeId, DataValue value)
@@ -451,49 +453,48 @@ public sealed class LiveTypeModelBrowser
             return;
         }
 
-        var raw = value.WrappedValue.Value;
+        var variant = value.WrappedValue;
         switch (attributeId)
         {
             case Attributes.NodeClass:
-                target.NodeClass = raw switch
+                if (variant.TryGetValue(out NodeClass nodeClass))
                 {
-                    NodeClass nodeClass => nodeClass,
-                    int nodeClassValue => (NodeClass)nodeClassValue,
-                    uint nodeClassValue => (NodeClass)nodeClassValue,
-                    _ => target.NodeClass
-                };
+                    target.NodeClass = nodeClass;
+                }
+                else if (variant.TryGetValue(out uint unsignedNodeClass))
+                {
+                    target.NodeClass = (NodeClass)unsignedNodeClass;
+                }
                 break;
             case Attributes.BrowseName:
-                if (raw is QualifiedName browseName)
+                if (variant.TryGetValue(out QualifiedName browseName))
                 {
                     target.BrowseName = browseName;
                 }
                 break;
             case Attributes.DisplayName:
-                if (raw is LocalizedText displayName)
+                if (variant.TryGetValue(out LocalizedText displayName))
                 {
                     target.DisplayName = displayName;
                 }
                 break;
             case Attributes.DataType:
-                if (raw is NodeId dataType && !NodeId.IsNull(dataType))
+                if (variant.TryGetValue(out NodeId dataType) && !dataType.IsNull)
                 {
                     target.DataType = dataType;
                 }
                 break;
             case Attributes.ValueRank:
-                if (raw is int valueRank)
+                if (variant.TryGetValue(out int valueRank))
                 {
                     target.ValueRank = valueRank;
                 }
                 break;
             case Attributes.ArrayDimensions:
-                target.ArrayDimensions = raw switch
+                if (variant.TryGetValue(out ArrayOf<uint> dimensions))
                 {
-                    uint[] dimensions => dimensions,
-                    UInt32Collection dimensions => dimensions.ToArray(),
-                    _ => target.ArrayDimensions
-                };
+                    target.ArrayDimensions = dimensions.ToArray() ?? [];
+                }
                 break;
         }
     }
@@ -526,13 +527,7 @@ public sealed class LiveTypeModelBrowser
 
     private static NamespaceTable CloneNamespaceTable(NamespaceTable source)
     {
-        var table = new NamespaceTable();
-        for (var i = 0; i < source.Count; i++)
-        {
-            table.GetIndexOrAppend(source.GetString((uint)i));
-        }
-
-        return table;
+        return new NamespaceTable(source);
     }
 
     private static int GetBrowseBatchSize(ISession session)

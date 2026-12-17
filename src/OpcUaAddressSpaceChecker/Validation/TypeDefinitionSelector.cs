@@ -51,7 +51,6 @@ public static class TypeDefinitionSelector
         NamespaceTable liveNamespaceUris,
         NodesetModelIndex typeModel)
     {
-        ArgumentNullException.ThrowIfNull(expandedTypeId);
         ArgumentNullException.ThrowIfNull(liveNodes);
         ArgumentNullException.ThrowIfNull(liveNamespaceUris);
         ArgumentNullException.ThrowIfNull(typeModel);
@@ -90,8 +89,8 @@ public static class TypeDefinitionSelector
 
         var matches = liveNodes
             .Where(node =>
-                !NodeId.IsNull(node.TypeDefinitionId) &&
-                typeModel.TryMapTypeId(node.TypeDefinitionId!, liveNamespaceUris, out var actualModelTypeId) &&
+                node.TypeDefinitionId is { IsNull: false } typeDefinitionId &&
+                typeModel.TryMapTypeId(typeDefinitionId, liveNamespaceUris, out var actualModelTypeId) &&
                 typeModel.IsSameOrSubtype(actualModelTypeId, modelTypeId))
             .ToArray();
 

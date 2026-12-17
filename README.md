@@ -16,7 +16,7 @@ NodeSet2 models as a type-model override for servers that need an explicit model
 
 ## Install
 
-Install the global tool package:
+Install the .NET 11 SDK, then install the global tool package:
 
 ```powershell
 dotnet tool install -g OpcUaAddressSpaceChecker

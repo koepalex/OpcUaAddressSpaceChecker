@@ -26,7 +26,7 @@ public sealed class SubtypeModellingRuleConsistencyRule : IValidationRule
 
         foreach (var typeNode in context.TypeModel.GetSupertypeChain(typeDefinition.NodeId))
         {
-            foreach (var declaration in CollectOwnDeclarations(typeNode))
+            foreach (var declaration in CollectOwnDeclarations(typeNode, context.TypeModel.Context))
             {
                 var key = GenericRuleHelpers.FormatBrowsePath(declaration.BrowsePath);
                 if (inheritedRules.TryGetValue(key, out var inherited) &&
@@ -48,20 +48,21 @@ public sealed class SubtypeModellingRuleConsistencyRule : IValidationRule
         }
     }
 
-    private static IEnumerable<InstanceDeclaration> CollectOwnDeclarations(NodeState typeNode)
+    private static IEnumerable<InstanceDeclaration> CollectOwnDeclarations(NodeState typeNode, ISystemContext context)
     {
         var result = new List<InstanceDeclaration>();
-        CollectOwnDeclarations(typeNode, [], result, []);
+        CollectOwnDeclarations(typeNode, context, [], result, []);
         return result;
     }
 
     private static void CollectOwnDeclarations(
         NodeState parent,
+        ISystemContext context,
         IReadOnlyList<QualifiedName> parentBrowsePath,
         List<InstanceDeclaration> result,
         HashSet<NodeId> activeNodes)
     {
-        if (NodeId.IsNull(parent.NodeId) || !activeNodes.Add(parent.NodeId))
+        if (parent.NodeId.IsNull || !activeNodes.Add(parent.NodeId))
         {
             return;
         }
@@ -69,11 +70,11 @@ public sealed class SubtypeModellingRuleConsistencyRule : IValidationRule
         try
         {
             var children = new List<BaseInstanceState>();
-            parent.GetChildren(null, children);
+            parent.GetChildren(context, children);
 
             foreach (var child in children)
             {
-                if (NodeId.IsNull(child.ModellingRuleId))
+                if (child.ModellingRuleId.IsNull)
                 {
                     continue;
                 }
@@ -84,11 +85,11 @@ public sealed class SubtypeModellingRuleConsistencyRule : IValidationRule
                     browsePath,
                     child.BrowseName,
                     child.NodeClass,
-                    NodeId.IsNull(child.TypeDefinitionId) ? null : child.TypeDefinitionId,
+                    child.TypeDefinitionId.IsNull ? null : child.TypeDefinitionId,
                     child.ModellingRuleId,
                     child.ReferenceTypeId));
 
-                CollectOwnDeclarations(child, browsePath, result, activeNodes);
+                CollectOwnDeclarations(child, context, browsePath, result, activeNodes);
             }
         }
         finally

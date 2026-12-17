@@ -17,7 +17,7 @@ public sealed class ChildTypeDefinitionIncompatibilityRule : IValidationRule
     {
         var declarations = context.GetInstanceDeclarations(node);
         foreach (var declaration in GenericRuleHelpers.ConcreteDeclarations(context, node)
-                     .Where(declaration => !NodeId.IsNull(declaration.TypeDefinitionId)))
+                     .Where(declaration => declaration.TypeDefinitionId is { IsNull: false }))
         {
             var declaringRef = GenericRuleHelpers.ResolveDeclaringTypeReference(context, node, declaration, declarations);
             var declaringTypeId = GenericRuleHelpers.ResolveDeclaringTypeId(node, declaration, declarations);

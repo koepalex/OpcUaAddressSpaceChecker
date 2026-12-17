@@ -173,9 +173,9 @@ public sealed class TypeDefinitionSelectorTests
             model,
             liveNamespaceUris,
             targetTypeId,
-            new NodeId(targetTypeId.Identifier, liveNamespaceIndex),
-            new NodeId(subtypeId.Identifier, liveNamespaceIndex),
-            new NodeId(unrelatedTypeId.Identifier, liveNamespaceIndex));
+            targetTypeId.WithNamespaceIndex(liveNamespaceIndex),
+            subtypeId.WithNamespaceIndex(liveNamespaceIndex),
+            unrelatedTypeId.WithNamespaceIndex(liveNamespaceIndex));
     }
 
     private sealed record SelectorFixture(

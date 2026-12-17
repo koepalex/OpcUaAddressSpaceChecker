@@ -68,7 +68,6 @@ public sealed class PlacementRegistry
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(entry);
-        ArgumentNullException.ThrowIfNull(targetNodeId);
 
         if (!TryCreateLiveNodeId(
                 context.LiveSession.NamespaceUris,
@@ -167,16 +166,17 @@ public sealed class PlacementRegistry
             ResultMask = (uint)BrowseResultMask.All
         };
 
-        BrowseResultCollection results;
+        ArrayOf<BrowseResult> results;
 
         try
         {
+            // The UA stack returns a pooled ValueTask; only its Task adapter can block safely.
             var browseResponse = session.BrowseAsync(
                 requestHeader: null,
                 view: null,
                 requestedMaxReferencesPerNode: RequestedMaxReferencesPerNode,
-                nodesToBrowse: new BrowseDescriptionCollection { browseDescription },
-                ct: CancellationToken.None).GetAwaiter().GetResult();
+                nodesToBrowse: [browseDescription],
+                ct: CancellationToken.None).AsTask().GetAwaiter().GetResult();
             results = browseResponse.Results;
         }
         catch (ServiceResultException ex)
@@ -214,15 +214,15 @@ public sealed class PlacementRegistry
         var continuationPoint = browseResult.ContinuationPoint;
         while (continuationPoint is { Length: > 0 })
         {
-            BrowseResultCollection results;
+            ArrayOf<BrowseResult> results;
 
             try
             {
                 var browseNextResponse = session.BrowseNextAsync(
                     requestHeader: null,
                     releaseContinuationPoints: false,
-                    continuationPoints: new ByteStringCollection { continuationPoint },
-                    ct: CancellationToken.None).GetAwaiter().GetResult();
+                    continuationPoints: [continuationPoint],
+                    ct: CancellationToken.None).AsTask().GetAwaiter().GetResult();
                 results = browseNextResponse.Results;
             }
             catch (ServiceResultException ex)
@@ -247,12 +247,12 @@ public sealed class PlacementRegistry
 
     private static IEnumerable<NodeId> ConvertReferences(
         NamespaceTable namespaceUris,
-        ReferenceDescriptionCollection references)
+        ArrayOf<ReferenceDescription> references)
     {
-        foreach (var reference in references)
+        for (var i = 0; i < references.Count; i++)
         {
-            var targetId = ExpandedNodeId.ToNodeId(reference.NodeId, namespaceUris);
-            if (!NodeId.IsNull(targetId))
+            var targetId = ExpandedNodeId.ToNodeId(references[i].NodeId, namespaceUris);
+            if (!targetId.IsNull)
             {
                 yield return targetId;
             }
@@ -439,13 +439,13 @@ internal static class CompanionSpecRuleHelpers
                 {
                     nextMatches.AddRange(GetChildLinks(parent).Where(link =>
                         IsReferenceTypeCompatible(context, link.Reference.ReferenceTypeId, segmentDeclaration!.ReferenceTypeId) &&
-                        (NodeId.IsNull(segmentDeclaration.TypeDefinitionId) ||
-                         IsTypeCompatible(context, link.Child.TypeDefinitionId, segmentDeclaration.TypeDefinitionId!))));
+                        (segmentDeclaration.TypeDefinitionId is not { IsNull: false } typeDefinitionId ||
+                         IsTypeCompatible(context, link.Child.TypeDefinitionId, typeDefinitionId))));
                 }
                 else
                 {
                     nextMatches.AddRange(GetChildLinks(parent).Where(link =>
-                        BrowseNameMatches(link.Child.BrowseName, segment.Name, context, expectedUri)));
+                        BrowseNameMatches(link.Child.BrowseName, segment.Name ?? string.Empty, context, expectedUri)));
                 }
             }
 
@@ -510,21 +510,21 @@ internal static class CompanionSpecRuleHelpers
     /// </summary>
     internal static string FormatNode(ValidationContext context, NodeId? nodeId)
     {
-        if (NodeId.IsNull(nodeId))
+        if (nodeId is not { IsNull: false } id)
         {
             return "<null>";
         }
 
-        var uri = context.TypeModel.NamespaceMap.TryGetValue(nodeId!.NamespaceIndex, out var namespaceUri)
+        var uri = context.TypeModel.NamespaceMap.TryGetValue(id.NamespaceIndex, out var namespaceUri)
             ? namespaceUri
             : string.Empty;
         var expanded = string.IsNullOrWhiteSpace(uri)
-            ? nodeId.ToString()
-            : new ExpandedNodeId(nodeId, uri).ToString();
+            ? id.ToString()
+            : new ExpandedNodeId(id, uri).ToString();
 
-        if (context.TypeModel.TryGetNode(nodeId, out var node) &&
+        if (context.TypeModel.TryGetNode(id, out var node) &&
             node is not null &&
-            !QualifiedName.IsNull(node.BrowseName))
+            !node.BrowseName.IsNull)
         {
             return $"{FormatBrowseName(node.BrowseName)} ({expanded})";
         }
@@ -533,7 +533,7 @@ internal static class CompanionSpecRuleHelpers
     }
 
     internal static string FormatNodeId(NodeId? nodeId) =>
-        NodeId.IsNull(nodeId) ? "<null>" : nodeId.ToString();
+        nodeId is { IsNull: false } id ? id.ToString() : "<null>";
 
     private static bool TryMapToModelTypeId(
         ValidationContext context,
@@ -541,13 +541,13 @@ internal static class CompanionSpecRuleHelpers
         out NodeId modelTypeId)
     {
         modelTypeId = NodeId.Null;
-        if (NodeId.IsNull(liveOrModelTypeId))
+        if (liveOrModelTypeId is not { IsNull: false } id)
         {
             return false;
         }
 
         return context.TypeModel.TryMapTypeId(
-            liveOrModelTypeId,
+            id,
             context.LiveSession.NamespaceUris,
             out modelTypeId);
     }

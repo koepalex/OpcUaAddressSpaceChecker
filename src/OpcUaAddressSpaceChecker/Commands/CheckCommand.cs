@@ -8,6 +8,7 @@ using OpcUaAddressSpaceChecker.NodeModel;
 using OpcUaAddressSpaceChecker.OpcUa;
 using OpcUaAddressSpaceChecker.Reporting;
 using OpcUaAddressSpaceChecker.Validation;
+using CertificateManager = OpcUaAddressSpaceChecker.OpcUa.CertificateManager;
 
 namespace OpcUaAddressSpaceChecker.Commands;
 
@@ -343,7 +344,7 @@ public class CheckCommand : RootCommand
 
         try
         {
-            ExpandedNodeId? parsedTargetTypeId = null;
+            var parsedTargetTypeId = ExpandedNodeId.Null;
             if (!string.IsNullOrWhiteSpace(targetTypeId))
             {
                 if (!TypeDefinitionSelector.TryParse(targetTypeId, out parsedTargetTypeId, out var typeParseError))
@@ -459,7 +460,7 @@ public class CheckCommand : RootCommand
             logger.LogInformation("Output format: {OutputFormat}", options.OutputFormat);
             logger.LogInformation("Severity threshold: {SeverityThreshold}", options.SeverityThreshold);
             logger.LogInformation("Validation-view policy: {ViewCompleteness}", options.ViewCompleteness);
-            if (parsedTargetTypeId != null)
+            if (!parsedTargetTypeId.IsNull)
             {
                 logger.LogInformation("Target type: {TargetType} (including subtypes)", parsedTargetTypeId);
             }
@@ -547,7 +548,7 @@ public class CheckCommand : RootCommand
             var snapshot = await browser.FetchAllNodesAsync(cancellationToken).ConfigureAwait(false);
             IReadOnlyCollection<LiveNode> validationNodes = snapshot.Nodes;
 
-            if (parsedTargetTypeId != null)
+            if (!parsedTargetTypeId.IsNull)
             {
                 var selection = TypeDefinitionSelector.Select(
                     parsedTargetTypeId,
@@ -797,7 +798,7 @@ public class CheckCommand : RootCommand
         var snapshot = new Dictionary<ushort, string>();
         for (ushort index = 0; index < namespaceUris.Count; index++)
         {
-            snapshot[index] = namespaceUris.GetString(index);
+            snapshot[index] = namespaceUris.GetString(index) ?? string.Empty;
         }
 
         return snapshot;
@@ -813,7 +814,7 @@ public class CheckCommand : RootCommand
         var snapshot = new Dictionary<NodeId, string>();
         foreach (var node in nodes)
         {
-            if (node.NodeId is null || string.IsNullOrEmpty(node.BrowseName.Name))
+            if (node.NodeId.IsNull || string.IsNullOrEmpty(node.BrowseName.Name))
             {
                 continue;
             }
