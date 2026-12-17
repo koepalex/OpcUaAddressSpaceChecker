@@ -16,12 +16,12 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Fetch UA-Nodeset companion specs
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: OPCFoundation/UA-Nodeset
           ref: c335f575ca77c025cdf5dc994b03411d093571ef
@@ -35,7 +35,7 @@ jobs:
           sparse-checkout-cone-mode: true
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
 
