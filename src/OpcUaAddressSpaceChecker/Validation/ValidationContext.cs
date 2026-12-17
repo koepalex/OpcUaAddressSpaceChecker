@@ -48,17 +48,17 @@ public sealed class ValidationContext
         ArgumentNullException.ThrowIfNull(node);
 
         typeDefinition = null;
-        if (NodeId.IsNull(node.TypeDefinitionId))
+        if (node.TypeDefinitionId is not { IsNull: false } typeDefinitionId)
         {
             return false;
         }
 
-        return TypeModel.TryGetType(node.TypeDefinitionId, out typeDefinition);
+        return TypeModel.TryGetType(typeDefinitionId, out typeDefinition);
     }
 
     public IReadOnlyList<InstanceDeclaration> GetInstanceDeclarations(NodeId typeDefinitionId)
     {
-        if (NodeId.IsNull(typeDefinitionId))
+        if (typeDefinitionId.IsNull)
         {
             return [];
         }
@@ -70,8 +70,8 @@ public sealed class ValidationContext
     {
         ArgumentNullException.ThrowIfNull(node);
 
-        return NodeId.IsNull(node.TypeDefinitionId)
-            ? []
-            : TypeModel.GetInstanceDeclarations(node.TypeDefinitionId);
+        return node.TypeDefinitionId is { IsNull: false } typeDefinitionId
+            ? TypeModel.GetInstanceDeclarations(typeDefinitionId)
+            : [];
     }
 }

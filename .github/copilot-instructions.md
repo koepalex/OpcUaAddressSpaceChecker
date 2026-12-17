@@ -1,8 +1,7 @@
 # Copilot instructions for OpcUaAddressSpaceChecker
 
-> Status: this repository is a scaffolded **.NET 10 global tool** project with a
-> single source project at `src\OpcUaAddressSpaceChecker\OpcUaAddressSpaceChecker.csproj`.
-> Tests are not scaffolded yet. Keep this file updated as real code, build, and test workflows land.
+> This repository contains a **.NET 11 global tool**, xUnit tests, and an Aspire
+> AppHost for Docker-based integration tests.
 
 ## Project intent
 
@@ -23,22 +22,21 @@ Canonical commands:
 
 ```sh
 dotnet restore
-dotnet build src\OpcUaAddressSpaceChecker\OpcUaAddressSpaceChecker.csproj
-dotnet test                       # full test suite once tests exist
-dotnet run --project src\OpcUaAddressSpaceChecker -- --help
+dotnet build OpcUaAddressSpaceChecker.slnx -c Release --no-restore
+dotnet test -c Release --no-build -- --filter-not-trait "Category=Integration"
+dotnet run --project src/OpcUaAddressSpaceChecker -- --help
 ```
 
-Run a single test (choose per test framework in use):
+Run a single xUnit test:
 
 ```sh
-# xUnit
-dotnet test --filter "FullyQualifiedName~Namespace.ClassName.TestMethod"
-# NUnit / MSTest
-dotnet test --filter "Name=TestMethod"
+dotnet test -- --filter-method "Namespace.ClassName.TestMethod"
 ```
 
-When adding a test project, prefer the `.gitignore`'s already-anticipated
-frameworks (it has NUnit/MSTest entries) unless there's a reason to differ.
+Set `UA_NODESET_DIR` to the UA-Nodeset checkout for tests that use companion
+specifications. Run `dotnet test -- --filter-trait "Category=Integration"` to
+run the integration tests. They also require Docker, PowerShell, and network
+access to prepare the server images.
 
 ## Local OPC UA / domain resources (available on this machine)
 

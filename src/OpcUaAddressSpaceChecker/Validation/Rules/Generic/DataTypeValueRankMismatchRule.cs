@@ -44,7 +44,7 @@ public sealed class DataTypeValueRankMismatchRule : IValidationRule
         ValidationContext context,
         GenericRuleHelpers.DeclaringTypeReference declaringRef)
     {
-        if (!NodeId.IsNull(declarationVariable.DataType) &&
+        if (!declarationVariable.DataType.IsNull &&
             !GenericRuleHelpers.IsTypeCompatible(context, child.DataType, declarationVariable.DataType))
         {
             yield return new ValidationFinding(
@@ -71,7 +71,7 @@ public sealed class DataTypeValueRankMismatchRule : IValidationRule
                 declaringRef.ReferenceUrl);
         }
 
-        uint[] declaredDimensions = declarationVariable.ArrayDimensions?.ToArray() ?? [];
+        var declaredDimensions = declarationVariable.ArrayDimensions.ToArray() ?? [];
         if (declaredDimensions.Length > 0 && !AreArrayDimensionsCompatible(child.ArrayDimensions, declaredDimensions))
         {
             yield return new ValidationFinding(

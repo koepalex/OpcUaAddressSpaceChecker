@@ -15,7 +15,7 @@ public sealed class HasTypeDefinitionPresenceRule : IValidationRule
 
     public IEnumerable<ValidationFinding> Validate(LiveNode node, NodeState? typeDefinition, ValidationContext context)
     {
-        if (!NodeId.IsNull(node.TypeDefinitionId))
+        if (node.TypeDefinitionId is { IsNull: false })
         {
             yield break;
         }

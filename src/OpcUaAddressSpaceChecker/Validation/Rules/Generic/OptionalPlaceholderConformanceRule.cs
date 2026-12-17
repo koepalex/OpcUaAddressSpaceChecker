@@ -91,8 +91,8 @@ public sealed class OptionalPlaceholderConformanceRule : IValidationRule
     {
         internal static readonly QualifiedNameComparer Instance = new();
 
-        public bool Equals(QualifiedName? x, QualifiedName? y) =>
-            x is not null && y is not null && GenericRuleHelpers.BrowseNameEquals(x, y);
+        public bool Equals(QualifiedName x, QualifiedName y) =>
+            GenericRuleHelpers.BrowseNameEquals(x, y);
 
         public int GetHashCode(QualifiedName obj) =>
             HashCode.Combine(obj.NamespaceIndex, obj.Name);

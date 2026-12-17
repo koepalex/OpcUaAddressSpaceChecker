@@ -60,7 +60,7 @@ public sealed class NodeAddressabilityRuleTests(NodesetTestFixture fixture) : IC
         registry.Register(new NodeAddressabilityRule());
         var engine = new ValidationEngine(registry, fixture.Model, NullLogger<ValidationEngine>.Instance);
 
-        var report = await engine.RunAsync([node], fixture.Session);
+        var report = await engine.RunAsync([node], fixture.Session, TestContext.Current.CancellationToken);
 
         var finding = Assert.Single(report.Findings);
         Assert.Equal("GEN-15", finding.RuleId);
@@ -71,7 +71,7 @@ public sealed class NodeAddressabilityRuleTests(NodesetTestFixture fixture) : IC
         {
             NodeId = new NodeId(70_001u, 2),
             BrowseName = new QualifiedName("Analog", 2),
-            DisplayName = "Analog",
+            DisplayName = new LocalizedText("Analog"),
             NodeClass = NodeClass.Variable,
             BrowseStatusCode = browseStatusCode
         };

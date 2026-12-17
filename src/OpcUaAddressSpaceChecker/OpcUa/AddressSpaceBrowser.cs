@@ -167,7 +167,7 @@ public sealed class AddressSpaceBrowser
         IDictionary<NodeId, StatusCode> browseStatusCodes,
         CancellationToken cancellationToken)
     {
-        var descriptions = new BrowseDescriptionCollection(nodeIds.Select(CreateHierarchicalBrowseDescription));
+        var descriptions = nodeIds.Select(CreateHierarchicalBrowseDescription).ToArrayOf();
         var response = await session.BrowseAsync(
             requestHeader: null,
             view: null,
@@ -176,7 +176,7 @@ public sealed class AddressSpaceBrowser
             ct: cancellationToken).ConfigureAwait(false);
 
         var references = new List<RawReference>();
-        var continuations = new List<(NodeId SourceId, byte[] ContinuationPoint)>();
+        var continuations = new List<(NodeId SourceId, ByteString ContinuationPoint)>();
 
         for (var i = 0; i < nodeIds.Count; i++)
         {
@@ -201,14 +201,14 @@ public sealed class AddressSpaceBrowser
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var continuationPoints = new ByteStringCollection(continuations.Select(x => x.ContinuationPoint));
+            var continuationPoints = continuations.Select(x => x.ContinuationPoint).ToArrayOf();
             var continuationResponse = await session.BrowseNextAsync(
                 requestHeader: null,
                 releaseContinuationPoints: false,
                 continuationPoints: continuationPoints,
                 ct: cancellationToken).ConfigureAwait(false);
 
-            var nextContinuations = new List<(NodeId SourceId, byte[] ContinuationPoint)>();
+            var nextContinuations = new List<(NodeId SourceId, ByteString ContinuationPoint)>();
             for (var i = 0; i < continuations.Count; i++)
             {
                 var result = continuationResponse.Results[i];
@@ -250,19 +250,21 @@ public sealed class AddressSpaceBrowser
 
     private static void AddReferences(
         NodeId sourceId,
-        ReferenceDescriptionCollection references,
+        ArrayOf<ReferenceDescription> references,
         List<RawReference> target,
         NamespaceTable namespaceUris)
     {
         foreach (var reference in references)
         {
             var targetId = ExpandedNodeId.ToNodeId(reference.NodeId, namespaceUris);
-            if (targetId == null || NodeId.IsNull(targetId))
+            if (targetId.IsNull)
             {
                 continue;
             }
 
-            var referenceTypeId = ExpandedNodeId.ToNodeId(reference.ReferenceTypeId, namespaceUris) ?? ReferenceTypeIds.HierarchicalReferences;
+            var referenceTypeId = reference.ReferenceTypeId.IsNull
+                ? ReferenceTypeIds.HierarchicalReferences
+                : reference.ReferenceTypeId;
             var typeDefinitionId = ExpandedNodeId.ToNodeId(reference.TypeDefinition, namespaceUris);
 
             target.Add(new RawReference(
@@ -272,7 +274,7 @@ public sealed class AddressSpaceBrowser
                 reference.BrowseName,
                 reference.DisplayName,
                 reference.NodeClass,
-                NodeId.IsNull(typeDefinitionId) ? null : typeDefinitionId));
+                typeDefinitionId.IsNull ? null : typeDefinitionId));
         }
     }
 
@@ -337,11 +339,11 @@ public sealed class AddressSpaceBrowser
         IReadOnlyList<ReadRequest> requests,
         CancellationToken cancellationToken)
     {
-        var nodesToRead = new ReadValueIdCollection(requests.Select(request => new ReadValueId
+        var nodesToRead = requests.Select(request => new ReadValueId
         {
             NodeId = request.NodeId,
             AttributeId = request.AttributeId
-        }));
+        }).ToArrayOf();
 
         var response = await session.ReadAsync(
             requestHeader: null,
@@ -350,7 +352,7 @@ public sealed class AddressSpaceBrowser
             nodesToRead: nodesToRead,
             ct: cancellationToken).ConfigureAwait(false);
 
-        return response.Results.ToArray();
+        return response.Results.ToArray() ?? [];
     }
 
     /// <summary>
@@ -370,7 +372,7 @@ public sealed class AddressSpaceBrowser
         var parentById = new Dictionary<NodeId, NodeId>();
         foreach (var edge in edges)
         {
-            if (NodeId.IsNull(edge.TargetId) ||
+            if (edge.TargetId.IsNull ||
                 edge.TargetId == rootNodeId ||
                 edge.SourceId == edge.TargetId)
             {
@@ -393,7 +395,7 @@ public sealed class AddressSpaceBrowser
             var segments = new List<string>();
             var visited = new HashSet<NodeId>();
             var current = node.NodeId;
-            while (current is not null && current != rootNodeId && visited.Add(current))
+            while (!current.IsNull && current != rootNodeId && visited.Add(current))
             {
                 if (!nodesById.TryGetValue(current, out var currentNode))
                 {
@@ -499,7 +501,7 @@ public sealed class AddressSpaceBrowser
     private static T? ReadGoodValue<T>(
         IReadOnlyDictionary<uint, DataValue>? attributes,
         uint attributeId)
-        where T : class
+        where T : struct
     {
         if (attributes == null ||
             !attributes.TryGetValue(attributeId, out var value) ||
@@ -508,7 +510,7 @@ public sealed class AddressSpaceBrowser
             return null;
         }
 
-        return value.WrappedValue.Value as T;
+        return value.WrappedValue.AsBoxedObject() is T result ? result : null;
     }
 
     private static int? ReadInt32Value(
@@ -522,7 +524,7 @@ public sealed class AddressSpaceBrowser
             return null;
         }
 
-        return value.WrappedValue.Value is int result ? result : null;
+        return value.WrappedValue.TryGetValue(out int result) ? result : null;
     }
 
     private static NodeClass? ReadNodeClass(IReadOnlyDictionary<uint, DataValue>? attributes)
@@ -534,13 +536,14 @@ public sealed class AddressSpaceBrowser
             return null;
         }
 
-        return value.WrappedValue.Value switch
+        if (value.WrappedValue.TryGetValue(out NodeClass nodeClass))
         {
-            NodeClass nodeClass => nodeClass,
-            int nodeClassValue => (NodeClass)nodeClassValue,
-            uint nodeClassValue => (NodeClass)nodeClassValue,
-            _ => null
-        };
+            return nodeClass;
+        }
+
+        return value.WrappedValue.TryGetValue(out uint unsignedNodeClass)
+            ? (NodeClass)unsignedNodeClass
+            : null;
     }
 
     private static IReadOnlyList<uint> ReadArrayDimensions(
@@ -553,12 +556,9 @@ public sealed class AddressSpaceBrowser
             return [];
         }
 
-        return value.WrappedValue.Value switch
-        {
-            uint[] dimensions => dimensions,
-            UInt32Collection dimensions => dimensions.ToArray(),
-            _ => []
-        };
+        return value.WrappedValue.TryGetValue(out ArrayOf<uint> dimensions)
+            ? dimensions.ToArray() ?? []
+            : [];
     }
 
     private static int GetBrowseBatchSize(ISession session)

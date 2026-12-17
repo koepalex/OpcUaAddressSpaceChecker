@@ -143,7 +143,7 @@ public sealed class MarkdownReporter : IReporter
         }
 
         var nodeId = finding.NodeId;
-        if (nodeId is not null && _namespaceUrisByIndex.TryGetValue(nodeId.NamespaceIndex, out var uri) &&
+        if (!nodeId.IsNull && _namespaceUrisByIndex.TryGetValue(nodeId.NamespaceIndex, out var uri) &&
             !string.IsNullOrWhiteSpace(uri))
         {
             return uri;
@@ -154,7 +154,7 @@ public sealed class MarkdownReporter : IReporter
 
     private string ResolveBrowsePath(ValidationFinding finding)
     {
-        if (finding.NodeId is not null &&
+        if (!finding.NodeId.IsNull &&
             _browsePathsByNodeId.TryGetValue(finding.NodeId, out var path) &&
             !string.IsNullOrWhiteSpace(path))
         {

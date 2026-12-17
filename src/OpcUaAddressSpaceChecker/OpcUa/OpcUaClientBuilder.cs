@@ -2,7 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Opc.Ua;
 using Opc.Ua.Client;
-using Opc.Ua.Configuration;
+using Opc.Ua.Security.Certificates;
 
 namespace OpcUaAddressSpaceChecker.OpcUa;
 
@@ -13,6 +13,7 @@ public class OpcUaClientBuilder
 {
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OpcUaClientBuilder> _logger;
+    private readonly ITelemetryContext _telemetry;
     private string _endpoint = string.Empty;
     private MessageSecurityMode _securityMode = MessageSecurityMode.None;
     private string _securityPolicy = SecurityPolicies.None;
@@ -33,6 +34,7 @@ public class OpcUaClientBuilder
     {
         _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<OpcUaClientBuilder>();
+        _telemetry = new ClientTelemetryContext(loggerFactory);
     }
 
     /// <summary>
@@ -214,33 +216,58 @@ public class OpcUaClientBuilder
         var certManager = _certificateManager ??
             new CertificateManager(_loggerFactory.CreateLogger<CertificateManager>());
 
-        // Build application configuration
-        var config = await BuildApplicationConfigurationAsync(certManager).ConfigureAwait(false);
+        var config = BuildApplicationConfiguration(certManager);
+        var certificateRegistry = CertificateManagerFactory.Create(config.SecurityConfiguration, _telemetry);
+        config.CertificateManager = certificateRegistry;
+        if (_trustAllCertificates)
+        {
+            certificateRegistry.AcceptError = (certificate, error) =>
+            {
+                _logger.LogDebug("Auto-accepting certificate: {Subject} (Status: {Status})",
+                    certificate.Subject, error.StatusCode);
+                return true;
+            };
+        }
 
-        // Create and connect with retry logic
-        var session = await ConnectWithRetryAsync(config, certManager, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await config.ValidateAsync(ApplicationType.Client, cancellationToken).ConfigureAwait(false);
+            if (_clientCertificate != null)
+            {
+                await RegisterCertificateAsync(certificateRegistry, _clientCertificate, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
-        return new OpcUaClient(
-            session,
-            config,
-            _loggerFactory,
-            _retryCount,
-            _retryDelay,
-            _keepAliveFailureThreshold);
+            var session = await ConnectWithRetryAsync(config, certManager, cancellationToken).ConfigureAwait(false);
+            return new OpcUaClient(
+                session,
+                certificateRegistry,
+                _loggerFactory,
+                _retryCount,
+                _retryDelay,
+                _keepAliveFailureThreshold);
+        }
+        catch
+        {
+            await certificateRegistry.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
-    private async Task<ApplicationConfiguration> BuildApplicationConfigurationAsync(CertificateManager certManager)
+    private ApplicationConfiguration BuildApplicationConfiguration(CertificateManager certManager)
     {
         var applicationUri = $"urn:{Environment.MachineName}:{_applicationName}";
 
-        var config = new ApplicationConfiguration
+        var securityConfiguration = certManager.CreateSecurityConfiguration(_applicationName);
+        securityConfiguration.AutoAcceptUntrustedCertificates = _trustAllCertificates;
+
+        return new ApplicationConfiguration(_telemetry)
         {
             ApplicationName = _applicationName,
             ApplicationType = ApplicationType.Client,
             ApplicationUri = applicationUri,
             ProductUri = "https://github.com/OpcUaAddressSpaceChecker",
-            SecurityConfiguration = certManager.CreateSecurityConfiguration(_applicationName),
-            TransportConfigurations = new TransportConfigurationCollection(),
+            SecurityConfiguration = securityConfiguration,
             TransportQuotas = new TransportQuotas
             {
                 OperationTimeout = 120000,
@@ -259,34 +286,17 @@ public class OpcUaClientBuilder
             },
             TraceConfiguration = new TraceConfiguration()
         };
+    }
 
-        // Validate and update configuration
-        await config.ValidateAsync(ApplicationType.Client).ConfigureAwait(false);
-
-        // Get or create application certificate
-        if (_clientCertificate == null && _securityMode != MessageSecurityMode.None)
-        {
-            _clientCertificate = await certManager.GetOrCreateApplicationCertificateAsync(
-                _applicationName, applicationUri).ConfigureAwait(false);
-        }
-
-        if (_clientCertificate != null)
-        {
-            config.SecurityConfiguration.ApplicationCertificate.Certificate = _clientCertificate;
-        }
-
-        // Configure certificate validation
-        if (_trustAllCertificates)
-        {
-            config.CertificateValidator.CertificateValidation += (sender, e) =>
-            {
-                _logger.LogDebug("Auto-accepting certificate: {Subject} (Status: {Status})",
-                    e.Certificate.Subject, e.Error?.StatusCode);
-                e.Accept = true;
-            };
-        }
-
-        return config;
+    private static async Task RegisterCertificateAsync(
+        ICertificateLifecycle registry,
+        X509Certificate2 certificate,
+        CancellationToken cancellationToken)
+    {
+        var identifier = new CertificateIdentifier { RawData = certificate.RawData };
+        using var wrapped = Certificate.From(new X509Certificate2(certificate));
+        await registry.UpdateApplicationCertificateAsync(identifier.CertificateType, wrapped, ct: cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private async Task<ISession> ConnectWithRetryAsync(
@@ -371,16 +381,6 @@ public class OpcUaClientBuilder
             discoveredEndpointUrl,
             effectiveEndpointUrl);
 
-        // If the selected endpoint requires security, ensure we have a certificate
-        if (selectedEndpoint.SecurityMode != MessageSecurityMode.None && _clientCertificate == null)
-        {
-            _logger.LogInformation("Selected endpoint requires security ({SecurityPolicy}). Provisioning application certificate...",
-                selectedEndpoint.SecurityPolicyUri);
-            _clientCertificate = await certManager.GetOrCreateApplicationCertificateAsync(
-                _applicationName, config.ApplicationUri).ConfigureAwait(false);
-            config.SecurityConfiguration.ApplicationCertificate.Certificate = _clientCertificate;
-        }
-
         // Apply security settings if specified
         if (_securityMode != MessageSecurityMode.None)
         {
@@ -388,16 +388,26 @@ public class OpcUaClientBuilder
             selectedEndpoint.SecurityPolicyUri = _securityPolicy;
         }
 
+        if (selectedEndpoint.SecurityMode != MessageSecurityMode.None)
+        {
+            using var registered = config.CertificateManager
+                .AcquireApplicationCertificateBySecurityPolicy(selectedEndpoint.SecurityPolicyUri ?? SecurityPolicies.None);
+            if (registered == null && _clientCertificate == null)
+            {
+                using var certificate = await certManager.GetOrCreateApplicationCertificateAsync(
+                    _applicationName, config.ApplicationUri!).ConfigureAwait(false);
+                await RegisterCertificateAsync(config.CertificateManager, certificate, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
         var endpointConfiguration = EndpointConfiguration.Create(config);
         var endpoint = new ConfiguredEndpoint(null, selectedEndpoint, endpointConfiguration);
 
         // Create user identity
-        var userIdentity = CreateUserIdentity();
+        var userIdentity = await CreateUserIdentityAsync(config, cancellationToken).ConfigureAwait(false);
 
-        // Create session using session factory
-        // Note: Using legacy Session.Create API - new ISessionFactory API has different signature requirements
-#pragma warning disable CS0618 // Type or member is obsolete
-        var session = await Session.Create(
+        var session = await new DefaultSessionFactory(_telemetry).CreateAsync(
             config,
             endpoint,
             false,
@@ -405,9 +415,8 @@ public class OpcUaClientBuilder
             _applicationName,
             (uint)(_sessionTimeoutSeconds * 1000),
             userIdentity,
-            null,
+            default,
             cancellationToken).ConfigureAwait(false);
-#pragma warning restore CS0618
 
         // Configure keep-alive interval
         session.KeepAliveInterval = _keepAliveIntervalSeconds * 1000;
@@ -418,46 +427,39 @@ public class OpcUaClientBuilder
         return session;
     }
 
-    private async Task<EndpointDescriptionCollection> DiscoverEndpointsAsync(
+    private async Task<ArrayOf<EndpointDescription>> DiscoverEndpointsAsync(
         ApplicationConfiguration config,
         Uri endpointUrl,
         CancellationToken cancellationToken)
     {
-        // Create discovery client with endpoint configuration
-        var endpointConfiguration = EndpointConfiguration.Create(config);
-
-        // Note: Using legacy DiscoveryClient.Create API - new async API has different signature requirements
-#pragma warning disable CS0618 // Type or member is obsolete
-        using var discoveryClient = DiscoveryClient.Create(endpointUrl, endpointConfiguration);
-#pragma warning restore CS0618
-
-        // Get endpoints from server
-        var endpoints = await discoveryClient.GetEndpointsAsync(null, cancellationToken).ConfigureAwait(false);
-
-        return endpoints;
+        using var discoveryClient = await DiscoveryClient.CreateAsync(config, endpointUrl, ct: cancellationToken)
+            .ConfigureAwait(false);
+        return await discoveryClient.GetEndpointsAsync(default, cancellationToken).ConfigureAwait(false);
     }
 
-    private EndpointDescription SelectBestEndpoint(EndpointDescriptionCollection endpoints)
+    private EndpointDescription SelectBestEndpoint(ArrayOf<EndpointDescription> endpoints)
     {
-        // First try to find an endpoint matching the requested security mode
-        var matchingEndpoint = endpoints.FirstOrDefault(e =>
-            e.SecurityMode == _securityMode &&
-            (_securityPolicy == SecurityPolicies.None || e.SecurityPolicyUri == _securityPolicy));
-
-        if (matchingEndpoint != null)
+        EndpointDescription? matchingMode = null;
+        foreach (var endpoint in endpoints)
         {
-            return matchingEndpoint;
+            if (endpoint.SecurityMode != _securityMode)
+            {
+                continue;
+            }
+
+            if (_securityPolicy == SecurityPolicies.None || endpoint.SecurityPolicyUri == _securityPolicy)
+            {
+                return endpoint;
+            }
+
+            matchingMode ??= endpoint;
         }
 
-        // If no match found, try to find any endpoint with the requested security mode
-        matchingEndpoint = endpoints.FirstOrDefault(e => e.SecurityMode == _securityMode);
-
-        if (matchingEndpoint != null)
+        if (matchingMode != null)
         {
-            return matchingEndpoint;
+            return matchingMode;
         }
 
-        // Fall back to the first endpoint
         if (endpoints.Count > 0)
         {
             _logger.LogWarning("No endpoint matching security requirements found. Using first available endpoint.");
@@ -467,7 +469,7 @@ public class OpcUaClientBuilder
         throw new ServiceResultException(StatusCodes.BadNoMatch, "No suitable endpoint found on server.");
     }
 
-    internal static string GetEffectiveSessionEndpointUrl(Uri requestedEndpointUrl, string discoveredEndpointUrl)
+    internal static string GetEffectiveSessionEndpointUrl(Uri requestedEndpointUrl, string? discoveredEndpointUrl)
     {
         if (!Uri.TryCreate(discoveredEndpointUrl, UriKind.Absolute, out var discoveredEndpointUri))
         {
@@ -514,17 +516,61 @@ public class OpcUaClientBuilder
                requestedEndpointUrl.Port == discoveredEndpointUri.Port;
     }
 
-    private UserIdentity CreateUserIdentity()
+    private async Task<UserIdentity> CreateUserIdentityAsync(
+        ApplicationConfiguration config,
+        CancellationToken cancellationToken)
     {
         return _authMode switch
         {
             AuthenticationMode.Anonymous => new UserIdentity(),
-            AuthenticationMode.UserName => new UserIdentity(_username, System.Text.Encoding.UTF8.GetBytes(_password ?? string.Empty)),
-            AuthenticationMode.Certificate => _clientCertificate != null
-                ? new UserIdentity(_clientCertificate)
-                : throw new InvalidOperationException("Certificate is required for certificate authentication."),
+            AuthenticationMode.UserName => new UserIdentity(
+                _username ?? throw new InvalidOperationException("Username is required for username authentication."),
+                System.Text.Encoding.UTF8.GetBytes(_password ?? string.Empty)),
+            AuthenticationMode.Certificate => await CreateCertificateIdentityAsync(config, cancellationToken)
+                .ConfigureAwait(false),
             _ => new UserIdentity()
         };
+    }
+
+    private Task<UserIdentity> CreateCertificateIdentityAsync(
+        ApplicationConfiguration config,
+        CancellationToken cancellationToken)
+    {
+        var certificate = _clientCertificate
+            ?? throw new InvalidOperationException("Certificate is required for certificate authentication.");
+        var identifier = new CertificateIdentifier { RawData = certificate.RawData };
+        return UserIdentity.CreateAsync(
+            identifier,
+            config.SecurityConfiguration.CertificatePasswordProvider ?? new CertificatePasswordProvider(null),
+            new RegisteredCertificateProvider(config.CertificateManager, identifier.CertificateType),
+            cancellationToken);
+    }
+
+    private sealed class ClientTelemetryContext(ILoggerFactory loggerFactory) : TelemetryContextBase(loggerFactory);
+
+    private sealed class RegisteredCertificateProvider(ICertificateRegistry registry, NodeId certificateType)
+        : ICertificateProvider
+    {
+        public Certificate? TryGetPrivateKeyCertificate(string thumbprint)
+        {
+            using var entry = registry.AcquireApplicationCertificateByType(certificateType);
+            return entry is { Certificate.HasPrivateKey: true } &&
+                string.Equals(entry.Certificate.Thumbprint, thumbprint, StringComparison.OrdinalIgnoreCase)
+                    ? entry.Certificate.AddRef()
+                    : null;
+        }
+
+        public ValueTask<Certificate?> GetPrivateKeyCertificateAsync(
+            CertificateIdentifier identifier,
+            ICertificatePasswordProvider? passwordProvider = null,
+            string? applicationUri = null,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(identifier.Thumbprint is { } thumbprint
+                ? TryGetPrivateKeyCertificate(thumbprint)
+                : null);
+        }
     }
 
     private static bool IsTransientError(Exception ex)

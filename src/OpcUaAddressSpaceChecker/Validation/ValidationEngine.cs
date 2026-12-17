@@ -72,12 +72,12 @@ public sealed class ValidationEngine
 
     private NodeState? ResolveTypeDefinition(LiveNode liveNode)
     {
-        if (NodeId.IsNull(liveNode.TypeDefinitionId))
+        if (liveNode.TypeDefinitionId is not { IsNull: false } typeDefinitionId)
         {
             return null;
         }
 
-        return _typeModel.TryGetType(liveNode.TypeDefinitionId, out var typeDefinition)
+        return _typeModel.TryGetType(typeDefinitionId, out var typeDefinition)
             ? typeDefinition
             : null;
     }

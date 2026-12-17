@@ -234,7 +234,7 @@ internal static class LiveNodeFactory
         {
             NodeId = new NodeId(_nextId++, nodeNamespaceIndex ?? browseName.NamespaceIndex),
             BrowseName = browseName,
-            DisplayName = browseName.Name,
+            DisplayName = new LocalizedText(browseName.Name),
             NodeClass = nodeClass,
             TypeDefinitionId = typeDefinitionId,
             DataType = dataType,

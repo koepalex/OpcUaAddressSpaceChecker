@@ -11,7 +11,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
 {
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OpcUaClient> _logger;
-    private readonly ApplicationConfiguration _configuration;
+    private readonly Opc.Ua.CertificateManager _certificateRegistry;
     private readonly int _retryCount;
     private readonly TimeSpan _retryDelay;
     private readonly int _keepAliveFailureThreshold;
@@ -23,14 +23,14 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
 
     internal OpcUaClient(
         ISession session,
-        ApplicationConfiguration configuration,
+        Opc.Ua.CertificateManager certificateRegistry,
         ILoggerFactory loggerFactory,
         int retryCount,
         TimeSpan retryDelay,
         int keepAliveFailureThreshold)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _certificateRegistry = certificateRegistry;
         _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
         _logger = loggerFactory.CreateLogger<OpcUaClient>();
         _retryCount = retryCount;
@@ -290,6 +290,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         }
 
         _session?.Dispose();
+        await _certificateRegistry.DisposeAsync().ConfigureAwait(false);
 
         GC.SuppressFinalize(this);
     }
@@ -308,9 +309,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         {
             try
             {
-#pragma warning disable CS0618 // Use CloseAsync instead
-                _session.Close();
-#pragma warning restore CS0618
+                _session.CloseAsync().GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -319,6 +318,7 @@ public class OpcUaClient : IDisposable, IAsyncDisposable
         }
 
         _session?.Dispose();
+        _certificateRegistry.Dispose();
 
         GC.SuppressFinalize(this);
     }

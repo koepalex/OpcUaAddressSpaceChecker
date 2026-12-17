@@ -36,20 +36,20 @@ public sealed class NodeIdDisplayFormatter
     /// </summary>
     public string Format(NodeId? nodeId)
     {
-        if (NodeId.IsNull(nodeId))
+        if (nodeId is not { IsNull: false } id)
         {
             return "<null>";
         }
 
-        var expanded = FormatExpanded(nodeId!);
+        var expanded = FormatExpanded(id);
         var browseName = TryGetBrowseName(nodeId);
         return browseName is null ? expanded : $"{browseName} ({expanded})";
     }
 
     /// <summary>Returns the <c>namespaceIndex:BrowseName</c> label for a NodeId, or null when unknown.</summary>
     public string? TryGetBrowseName(NodeId? nodeId) =>
-        nodeId is not null &&
-        _browseNamesByNodeId.TryGetValue(nodeId, out var name) &&
+        nodeId is { IsNull: false } id &&
+        _browseNamesByNodeId.TryGetValue(id, out var name) &&
         !string.IsNullOrWhiteSpace(name)
             ? name
             : null;

@@ -25,7 +25,7 @@ public sealed class ValidationEngineTests(NodesetTestFixture fixture) : IClassFi
         registry.Register(rule);
         var engine = new ValidationEngine(registry, fixture.Model, NullLogger<ValidationEngine>.Instance);
 
-        var report = await engine.RunAsync([node], fixture.Session);
+        var report = await engine.RunAsync([node], fixture.Session, TestContext.Current.CancellationToken);
 
         Assert.Equal(2, report.TotalFindings);
         Assert.Equal(2, report.Findings.Count);
@@ -48,7 +48,8 @@ public sealed class ValidationEngineTests(NodesetTestFixture fixture) : IClassFi
             ViewCompletenessRequest.Auto,
             accessDeniedCount: 0);
 
-        var report = await engine.RunAsync([node], fixture.Session, runMetadata: metadata);
+        var report = await engine.RunAsync(
+            [node], fixture.Session, TestContext.Current.CancellationToken, runMetadata: metadata);
 
         Assert.NotEmpty(report.Findings);
         Assert.All(report.Findings, finding => Assert.Equal(FindingConfidence.Inconclusive, finding.Confidence));

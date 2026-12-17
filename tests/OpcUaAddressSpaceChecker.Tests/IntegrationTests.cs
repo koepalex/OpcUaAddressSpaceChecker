@@ -13,24 +13,28 @@ namespace OpcUaAddressSpaceChecker.Tests;
 [Trait("Category", "Integration")]
 public sealed class IntegrationTests
 {
+    [Fact]
     public async Task Can_browse_opcplc_and_run_validation()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         Environment.SetEnvironmentVariable("ASPIRE_ALLOW_UNSECURED_TRANSPORT", "true");
 
         var appHost = await DistributedApplicationTestingBuilder
-            .CreateAsync<Projects.OpcUaAddressSpaceChecker_AppHost>();
+            .CreateAsync<Projects.OpcUaAddressSpaceChecker_AppHost>(cancellationToken);
 
         appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
         {
             clientBuilder.AddStandardResilienceHandler();
         });
 
-        await using var app = await appHost.BuildAsync();
-        await app.StartAsync();
+        await using var app = await appHost.BuildAsync(cancellationToken);
+        await app.StartAsync(cancellationToken);
 
         await app.ResourceNotifications.WaitForResourceAsync(
             "opcplc",
-            KnownResourceStates.Running);
+            KnownResourceStates.Running,
+            cancellationToken)
+            .WaitAsync(TimeSpan.FromMinutes(3), cancellationToken);
 
         var endpoint = app.GetEndpoint("opcplc", "opcua").ToString();
 
@@ -45,12 +49,12 @@ public sealed class IntegrationTests
             .WithEndpoint(endpoint)
             .WithSecurityMode(MessageSecurityMode.None)
             .TrustAllServerCertificates()
-            .ConnectAsync();
+            .ConnectAsync(cancellationToken);
 
         var browser = new AddressSpaceBrowser(
             loggerFactory.CreateLogger<AddressSpaceBrowser>(),
             client);
-        var snapshot = await browser.FetchAllNodesAsync();
+        var snapshot = await browser.FetchAllNodesAsync(cancellationToken);
 
         var nodesetRoot = NodesetTestData.Root;
         var loadOrder = new NodesetDependencyResolver().ResolveLoadOrder(
@@ -70,10 +74,11 @@ public sealed class IntegrationTests
             typeModel,
             loggerFactory.CreateLogger<ValidationEngine>());
 
-        var report = await engine.RunAsync(snapshot.Nodes, client.Session);
+        var report = await engine.RunAsync(snapshot.Nodes, client.Session, cancellationToken);
         var exitCode = report.TotalFindings > 0 ? 1 : 0;
 
         Assert.NotNull(report);
+        Assert.NotEmpty(snapshot.Nodes);
         Assert.InRange(exitCode, 0, 1);
     }
 
@@ -85,24 +90,26 @@ public sealed class IntegrationTests
     [Fact]
     public async Task Can_browse_jit_and_run_validation()
     {
+        var cancellationToken = TestContext.Current.CancellationToken;
         Environment.SetEnvironmentVariable("ASPIRE_ALLOW_UNSECURED_TRANSPORT", "true");
 
         var appHost = await DistributedApplicationTestingBuilder
-            .CreateAsync<Projects.OpcUaAddressSpaceChecker_AppHost>();
+            .CreateAsync<Projects.OpcUaAddressSpaceChecker_AppHost>(cancellationToken);
 
         appHost.Services.ConfigureHttpClientDefaults(clientBuilder =>
         {
             clientBuilder.AddStandardResilienceHandler();
         });
 
-        await using var app = await appHost.BuildAsync();
-        await app.StartAsync();
+        await using var app = await appHost.BuildAsync(cancellationToken);
+        await app.StartAsync(cancellationToken);
 
         // Generous timeout: first run may build the JIT image and wait for the server start-period.
         await app.ResourceNotifications.WaitForResourceAsync(
             "jit",
-            KnownResourceStates.Running)
-            .WaitAsync(TimeSpan.FromMinutes(10));
+            KnownResourceStates.Running,
+            cancellationToken)
+            .WaitAsync(TimeSpan.FromMinutes(10), cancellationToken);
 
         var endpoint = app.GetEndpoint("jit", "opcua").ToString();
 
@@ -117,12 +124,12 @@ public sealed class IntegrationTests
             .WithEndpoint(endpoint)
             .WithSecurityMode(MessageSecurityMode.None)
             .TrustAllServerCertificates()
-            .ConnectAsync();
+            .ConnectAsync(cancellationToken);
 
         var browser = new AddressSpaceBrowser(
             loggerFactory.CreateLogger<AddressSpaceBrowser>(),
             client);
-        var snapshot = await browser.FetchAllNodesAsync();
+        var snapshot = await browser.FetchAllNodesAsync(cancellationToken);
 
         var nodesetRoot = NodesetTestData.Root;
         var loadOrder = new NodesetDependencyResolver().ResolveLoadOrder(
@@ -141,10 +148,11 @@ public sealed class IntegrationTests
             typeModel,
             loggerFactory.CreateLogger<ValidationEngine>());
 
-        var report = await engine.RunAsync(snapshot.Nodes, client.Session);
+        var report = await engine.RunAsync(snapshot.Nodes, client.Session, cancellationToken);
         var exitCode = report.TotalFindings > 0 ? 1 : 0;
 
         Assert.NotNull(report);
+        Assert.NotEmpty(snapshot.Nodes);
         Assert.InRange(exitCode, 0, 1);
     }
 }

@@ -43,7 +43,7 @@ public sealed class NodesetModelIndex
         _namespaceUris = namespaceUris ?? throw new ArgumentNullException(nameof(namespaceUris));
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _nodesById = _nodes
-            .Where(node => !NodeId.IsNull(node.NodeId))
+            .Where(node => !node.NodeId.IsNull)
             .GroupBy(node => node.NodeId)
             .ToDictionary(group => group.Key, group => group.First());
         _typesById = _nodesById.Values
@@ -55,6 +55,8 @@ public sealed class NodesetModelIndex
     public IReadOnlyDictionary<ushort, string> NamespaceMap { get; }
 
     public IReadOnlyDictionary<NodeId, NodeState> TypesById => _typesById;
+
+    internal ISystemContext Context => _context;
 
     public bool TryGetNode(NodeId nodeId, out NodeState? node) =>
         _nodesById.TryGetValue(nodeId, out node);
@@ -80,10 +82,8 @@ public sealed class NodesetModelIndex
 
     public bool TryResolveTypeId(ExpandedNodeId expandedTypeId, out NodeId modelTypeId)
     {
-        ArgumentNullException.ThrowIfNull(expandedTypeId);
-
-        modelTypeId = ExpandedNodeId.ToNodeId(expandedTypeId, _namespaceUris) ?? NodeId.Null;
-        return !NodeId.IsNull(modelTypeId) && _typesById.ContainsKey(modelTypeId);
+        modelTypeId = ExpandedNodeId.ToNodeId(expandedTypeId, _namespaceUris);
+        return !modelTypeId.IsNull && _typesById.ContainsKey(modelTypeId);
     }
 
     public bool TryMapTypeId(
@@ -91,11 +91,10 @@ public sealed class NodesetModelIndex
         NamespaceTable sourceNamespaceUris,
         out NodeId modelTypeId)
     {
-        ArgumentNullException.ThrowIfNull(sourceTypeId);
         ArgumentNullException.ThrowIfNull(sourceNamespaceUris);
 
         modelTypeId = NodeId.Null;
-        if (NodeId.IsNull(sourceTypeId))
+        if (sourceTypeId.IsNull)
         {
             return false;
         }
@@ -126,7 +125,7 @@ public sealed class NodesetModelIndex
 
         typeDefinition = null;
         var typeDefinitionId = GetTypeDefinitionId(instanceNode);
-        if (NodeId.IsNull(typeDefinitionId))
+        if (typeDefinitionId.IsNull)
         {
             return false;
         }
@@ -149,7 +148,7 @@ public sealed class NodesetModelIndex
         {
             leafToRoot.Add(current);
             var superTypeId = GetSuperTypeId(current);
-            if (NodeId.IsNull(superTypeId) || !_typesById.TryGetValue(superTypeId, out current))
+            if (superTypeId.IsNull || !_typesById.TryGetValue(superTypeId, out current))
             {
                 break;
             }
@@ -237,7 +236,7 @@ public sealed class NodesetModelIndex
                     ? resolvedReferenceTypeId
                     : child.ReferenceTypeId;
 
-                if (NodeId.IsNull(modellingRuleId) || !IsHierarchicalReferenceType(referenceTypeId))
+                if (modellingRuleId.IsNull || !IsHierarchicalReferenceType(referenceTypeId))
                 {
                     continue;
                 }
@@ -248,7 +247,7 @@ public sealed class NodesetModelIndex
                     browsePath,
                     child.BrowseName,
                     child.NodeClass,
-                    NodeId.IsNull(child.TypeDefinitionId) ? null : child.TypeDefinitionId,
+                    child.TypeDefinitionId.IsNull ? null : child.TypeDefinitionId,
                     modellingRuleId,
                     referenceTypeId));
 
@@ -269,7 +268,7 @@ public sealed class NodesetModelIndex
         foreach (var reference in references)
         {
             var targetId = ExpandedNodeId.ToNodeId(reference.TargetId, _namespaceUris);
-            if (!NodeId.IsNull(targetId))
+            if (!targetId.IsNull)
             {
                 yield return targetId;
             }
@@ -285,7 +284,7 @@ public sealed class NodesetModelIndex
         foreach (var reference in references.Where(reference => !reference.IsInverse))
         {
             var targetId = ExpandedNodeId.ToNodeId(reference.TargetId, _namespaceUris);
-            if (!NodeId.IsNull(targetId) && !NodeId.IsNull(reference.ReferenceTypeId))
+            if (!targetId.IsNull && !reference.ReferenceTypeId.IsNull)
             {
                 result[targetId] = reference.ReferenceTypeId;
             }
@@ -294,9 +293,9 @@ public sealed class NodesetModelIndex
         return result;
     }
 
-    private bool IsHierarchicalReferenceType(NodeId? referenceTypeId)
+    private bool IsHierarchicalReferenceType(NodeId referenceTypeId)
     {
-        if (NodeId.IsNull(referenceTypeId))
+        if (referenceTypeId.IsNull)
         {
             return false;
         }
@@ -313,7 +312,7 @@ public sealed class NodesetModelIndex
 
         var current = typeId;
         var seen = new HashSet<NodeId>();
-        while (!NodeId.IsNull(current) && seen.Add(current))
+        while (!current.IsNull && seen.Add(current))
         {
             if (!_typesById.TryGetValue(current, out var currentNode))
             {
@@ -321,7 +320,7 @@ public sealed class NodesetModelIndex
             }
 
             var superTypeId = GetSuperTypeId(currentNode);
-            if (NodeId.IsNull(superTypeId))
+            if (superTypeId.IsNull)
             {
                 return false;
             }
@@ -394,28 +393,28 @@ public sealed class NodesetModelIndex
         modellingRuleId == ModellingRuleOptionalPlaceholder ||
         modellingRuleId == ModellingRuleMandatoryPlaceholder;
 
-    private static NodeId? GetTypeDefinitionId(NodeState instanceNode)
+    private NodeId GetTypeDefinitionId(NodeState instanceNode)
     {
-        if (instanceNode is BaseInstanceState instanceState && !NodeId.IsNull(instanceState.TypeDefinitionId))
+        if (instanceNode is BaseInstanceState instanceState && !instanceState.TypeDefinitionId.IsNull)
         {
             return instanceState.TypeDefinitionId;
         }
 
         var references = new List<IReference>();
-        instanceNode.GetReferences(null, references, HasTypeDefinition, false);
-        return ExpandedNodeId.ToNodeId(references.FirstOrDefault()?.TargetId, null);
+        instanceNode.GetReferences(_context, references, HasTypeDefinition, false);
+        return ExpandedNodeId.ToNodeId(references.FirstOrDefault()?.TargetId ?? ExpandedNodeId.Null, _namespaceUris);
     }
 
-    private static NodeId? GetSuperTypeId(NodeState typeNode)
+    private NodeId GetSuperTypeId(NodeState typeNode)
     {
-        if (typeNode is BaseTypeState baseTypeState && !NodeId.IsNull(baseTypeState.SuperTypeId))
+        if (typeNode is BaseTypeState baseTypeState && !baseTypeState.SuperTypeId.IsNull)
         {
             return baseTypeState.SuperTypeId;
         }
 
         var references = new List<IReference>();
-        typeNode.GetReferences(null, references, HasSubtype, true);
-        return ExpandedNodeId.ToNodeId(references.FirstOrDefault()?.TargetId, null);
+        typeNode.GetReferences(_context, references, HasSubtype, true);
+        return ExpandedNodeId.ToNodeId(references.FirstOrDefault()?.TargetId ?? ExpandedNodeId.Null, _namespaceUris);
     }
 
     private static bool IsTypeNode(NodeState node) =>
@@ -426,7 +425,7 @@ public sealed class NodesetModelIndex
         var result = new Dictionary<ushort, string>();
         for (ushort i = 0; i < namespaceUris.Count; i++)
         {
-            result[i] = namespaceUris.GetString(i);
+            result[i] = namespaceUris.GetString(i) ?? string.Empty;
         }
 
         return result;

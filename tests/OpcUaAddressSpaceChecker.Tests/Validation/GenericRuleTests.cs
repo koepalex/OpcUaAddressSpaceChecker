@@ -382,7 +382,7 @@ public sealed class GenericRuleTests(NodesetTestFixture fixture) : IClassFixture
         {
             NodeId = ObjectIds.ObjectsFolder,
             BrowseName = new QualifiedName("Objects", 0),
-            DisplayName = "Objects",
+            DisplayName = new LocalizedText("Objects"),
             NodeClass = NodeClass.Object
         };
 
@@ -457,7 +457,7 @@ public sealed class GenericRuleTests(NodesetTestFixture fixture) : IClassFixture
         Assert.NotEmpty(mandatoryDescendants);
         Assert.DoesNotContain(gen01, finding =>
             mandatoryDescendants.Any(descendant =>
-                finding.BrowsePath.Contains(descendant.BrowseName.Name, StringComparison.Ordinal)));
+                finding.BrowsePath.Contains(Assert.IsType<string>(descendant.BrowseName.Name), StringComparison.Ordinal)));
         Assert.Single(gen06, finding => finding.BrowsePath.Contains("<LifetimeVariable>", StringComparison.Ordinal));
     }
 
@@ -480,7 +480,7 @@ public sealed class GenericRuleTests(NodesetTestFixture fixture) : IClassFixture
         {
             NodeId = new NodeId(60_001u, methodDeclaration.BrowseName.NamespaceIndex),
             BrowseName = methodDeclaration.BrowseName,
-            DisplayName = methodDeclaration.BrowseName.Name,
+            DisplayName = new LocalizedText(methodDeclaration.BrowseName.Name),
             NodeClass = NodeClass.Method
         };
         LiveNodeFactory.AddChild(root, method, methodDeclaration.ReferenceTypeId);
@@ -513,7 +513,7 @@ public sealed class GenericRuleTests(NodesetTestFixture fixture) : IClassFixture
 
         Assert.Single(instanceFindings);
         Assert.Equal("GEN-01", instanceFindings[0].RuleId);
-        Assert.Contains(omitted.BrowseName.Name, instanceFindings[0].BrowsePath, StringComparison.Ordinal);
+        Assert.Contains(Assert.IsType<string>(omitted.BrowseName.Name), instanceFindings[0].BrowsePath, StringComparison.Ordinal);
         Assert.DoesNotContain(instanceFindings, finding => finding.BrowsePath.Contains('<'));
     }
 
